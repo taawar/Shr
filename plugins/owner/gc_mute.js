@@ -53,6 +53,5 @@ const handler = async (m, { sock, reply, command, getGroup, updateData, getMuted
 
 handler.command = ['mute', 'unmute', 'listmute'];
 handler.owner = true;
-handler.noJadiBot = true
 
 export default handler;

@@ -1,295 +1,246 @@
-/**
+/*
 
-   * WhatsApp bot base using baileys (@whiskeysockets/baileys)
-   * Type 100% Plugins | Modules ESM
-   * Creator t.me/jarroffc2 
-   * Follow https://whatsapp.com/channel/0029VbBoflt4dTnNWXV4zC09
-   
-   ** Copyright (©) Jarrxz 2026 **
-   
-**/
+  WhatsApp bot base || jxz based 
+  WhatsApp bot dengan library Baileys & runtime di NodeJs
+  
+  * Creator : @jarroffc2
+  * Follow : https://whatsapp.com/channel/0029VbBoflt4dTnNWXV4zC09
 
-import { generateWAMessageFromContent } from '@whiskeysockets/baileys';
+ Jangan lupa baca README.md & EXAMPLE.js yaa
+
+*/
+
+import '../lib/import.js';
+import { reportError } from '../lib/error.js';
+
+import sharp from 'sharp'
 import * as fsSync from 'fs';
 import chalk from 'chalk';
-import { fileURLToPath, pathToFileURL } from 'url';
+import { pathToFileURL } from 'url';
 
 import { handleMessage, getPluginStats, getMenuData } from './plugins.js';
-import {
-  getGroup,
-  updateData,
-  getSettings,
-  getMutedGroups,
-} from '../lib/database.js';
-import { attachErrorHelper, reportError } from '../lib/error.js';
 
 const owners = JSON.parse(fsSync.readFileSync('./data/owner.json'));
 const premium = JSON.parse(fsSync.readFileSync('./data/prem.json'));
 
-let _thumbCache = null;
-const _getThumb = async () => {
-  if (_thumbCache !== null) return _thumbCache;
-  if (global.fotoreplyBase64) {
-    _thumbCache = global.fotoreplyBase64;
-    return _thumbCache;
-  }
-  if (global.fotoreply) {
-    try {
-      const res = await fetch(global.fotoreply);
-      const buffer = Buffer.from(await res.arrayBuffer());
-      _thumbCache = buffer.toString('base64');
-      global.fotoreplyBase64 = _thumbCache;
-    } catch {
-      _thumbCache = '';
-    }
-  } else {
-    _thumbCache = '';
-  }
-  return _thumbCache;
+let _replyMediaCache = { url: null, rawBuffer: null, thumbnailBuffer: null };
+const _getReplyMedia = async () => {
+	if (!global.fotoreply) return null;
+	if (_replyMediaCache.url === global.fotoreply && _replyMediaCache.rawBuffer && _replyMediaCache.thumbnailBuffer) {
+		return _replyMediaCache;
+	}
+	try {
+		const rawBuffer = await global.getBuffer(global.fotoreply);
+		if (!Buffer.isBuffer(rawBuffer) || rawBuffer.length === 0) return null;
+		const thumbnailBuffer = await sharp(rawBuffer).resize(200, 200).jpeg({ quality: 60 }).toBuffer();
+		_replyMediaCache = { url: global.fotoreply, rawBuffer, thumbnailBuffer };
+		return _replyMediaCache;
+	} catch {
+		return null;
+	}
 };
 
 export async function handler_cmd(sock, m, chatUpdate) {
-  const body =
-    (m.mtype === 'conversation'
-      ? m.message.conversation
-      : m.mtype === 'imageMessage'
-        ? m.message.imageMessage.caption
-        : m.mtype === 'videoMessage'
-          ? m.message.videoMessage.caption
-          : m.mtype === 'extendedTextMessage'
-            ? m.message.extendedTextMessage.text
-            : m.mtype === 'buttonsResponseMessage'
-              ? m.message.buttonsResponseMessage.selectedButtonId
-              : m.mtype === 'listResponseMessage'
-                ? m.message.listResponseMessage.singleSelectReply.selectedRowId
-                : m.mtype === 'templateButtonReplyMessage'
-                  ? m.message.templateButtonReplyMessage.selectedId
-                  : m.mtype === 'interactiveResponseMessage'
-                    ? JSON.parse(m.msg.nativeFlowResponseMessage.paramsJson).id
-                    : '') || '';
+	if (sock.resolveMJids) await sock.resolveMJids(m);
 
-  try {
-    const botNumber = sock.decodeJid(sock.user.id);
-    const globalOwners = (global.owner || []).map(
-      (v) => v.replace(/[^0-9]/g, '') + '@s.whatsapp.net',
-    );
-    const ownerList = [
-      sock.decodeJid(sock.user.id),
-      ...globalOwners,
-      ...owners,
-    ].map((v) => v.replace(/[^0-9]/g, '') + '@s.whatsapp.net');
-    const isOwner = ownerList.includes(m.sender) || m.fromMe;
-    const premiumList = premium.map(
-      (v) => v.replace(/[^0-9]/g, '') + '@s.whatsapp.net',
-    );
-    const isPremium = premiumList.includes(m.sender) || m.isDeveloper;
+	const body = (
+		m.mtype === 'conversation' ? m.message.conversation
+		: m.mtype === 'imageMessage' ? m.message.imageMessage.caption
+		: m.mtype === 'videoMessage' ? m.message.videoMessage.caption
+		: m.mtype === 'extendedTextMessage' ? m.message.extendedTextMessage.text
+		: m.mtype === 'buttonsResponseMessage' ? m.message.buttonsResponseMessage.selectedButtonId
+		: m.mtype === 'listResponseMessage' ? m.message.listResponseMessage.singleSelectReply.selectedRowId
+		: m.mtype === 'templateButtonReplyMessage' ? m.message.templateButtonReplyMessage.selectedId
+		: m.mtype === 'interactiveResponseMessage' ? JSON.parse(m.msg.nativeFlowResponseMessage.paramsJson).id
+		: ''
+	) || '';
 
-    const globalPrefix = global.prefix || '.';
-    const prefixRegex = /^[°•π÷×¶∆£¢€¥®™+✓_=|~!?@#%^&.©^]/gi;
-    const isStrictMode = global.multiprefix === true;
+	try {
+		const isJadiBot = !!(m.isJadiBot || sock.isJadiBot);
+		const db = sock.db || global.mainDb;
+		const botSet = sock.botSet || db.botSet;
 
-    let prefix = '';
-    let isCmd = false;
+		const botNumber = sock.decodeJid(sock.user.id);
+		
+		const normNum = (v) => String(v || '').replace(/[^0-9]/g, '');
+		const senderNum = sock.normJid ? sock.normJid(m.sender) : normNum(m.sender);
 
-    if (isStrictMode) {
-      if (body.startsWith(globalPrefix)) {
-        prefix = globalPrefix;
-        isCmd = true;
-      }
-    } else {
-      const match = body.match(prefixRegex);
-      if (match) {
-        prefix = match[0];
-        isCmd = true;
-      } else {
-        prefix = '';
-        isCmd = true;
-      }
-    }
+		const globalOwners = (global.owner || []).map(normNum);
+		const ownerNums = [normNum(botNumber), ...globalOwners, ...owners.map(normNum)];
+		const isOwner = ownerNums.includes(senderNum) || m.fromMe;
 
-    const command = isCmd
-      ? body.slice(prefix.length).trim().split(' ').shift().toLowerCase()
-      : '';
-    const args = isCmd
-      ? body.slice(prefix.length).trim().split(/ +/).slice(1)
-      : [];
-    const text = args.join(' ');
-    const quoted = m.quoted ? m.quoted : m;
-    const mime = quoted?.msg?.mimetype || quoted?.mimetype || null;
-    const qmsg = m.quoted || m;
+		const mainBotNum = global.mainSock?.user?.id ? normNum(global.mainSock.decodeJid(global.mainSock.user.id)) : '';
+		const mainOwnerNums = [mainBotNum, ...globalOwners, ...owners.map(normNum)].filter(Boolean);
+		const isMainOwner = isJadiBot ? mainOwnerNums.includes(senderNum) : isOwner;
 
-    const groupMetadata = m.isGroup
-      ? await sock.getCachedGroupMetadata(m.chat).catch(() => ({}))
-      : {};
-    const participants = m.isGroup
-      ? groupMetadata.participants?.map((p) => {
-          let admin = null;
-          if (p.admin === 'superadmin') admin = 'superadmin';
-          else if (p.admin === 'admin') admin = 'admin';
-          const rawJid = p.id || p.jid || '';
-          const normalJid = sock.getJid
-            ? sock.getJid(rawJid)
-            : rawJid.endsWith('@lid')
-              ? rawJid.replace('@lid', '@s.whatsapp.net')
-              : rawJid;
-          return { jid: normalJid, admin };
-        }) || []
-      : [];
+		const premiumNums = premium.map(normNum);
+		const isPremium = premiumNums.includes(senderNum) || m.isDeveloper;
 
-    const groupAdmins = m.isGroup
-      ? participants
-          .filter((p) => p.admin === 'admin' || p.admin === 'superadmin')
-          .map((p) => p.jid)
-      : [];
-    const normalizeNum = (j) => j?.split('@')[0]?.split(':')[0] || '';
-    const isBotAdmin = m.isGroup
-      ? groupAdmins.some((j) => normalizeNum(j) === normalizeNum(botNumber))
-      : false;
-    const isAdmin = m.isGroup
-      ? groupAdmins.some((j) => normalizeNum(j) === normalizeNum(m.sender))
-      : false;
+		const globalPrefix = botSet.prefix || '.';
+        const prefixRegex = /^[°•π÷×¶∆£¢€¥®™+✓_=|~!?@#%^&.©^]/gi;
+        const isStrictMode = botSet.multiprefix === true;
 
-    const chatDb = m.isGroup ? await getGroup(m.chat) : null;
-    if (m.isGroup && isCmd && chatDb?.mute === 1 && !isOwner) return;
+        let prefix = '';
+        let isCmd = false;
 
-    if (body.startsWith(prefix + command)) {
-      if (global.pconly && m.isGroup)
-        return m.reply('only pc *(private chat)*');
-      if (global.gconly && !m.isGroup && !isOwner)
-        return await sock.sendMessage(m.chat, {
-          react: { text: '🔒', key: m.key },
-        });
-    }
+        if (!body) {
+            isCmd = false;
+        } else if (botSet.noPrefix && isOwner) {
+            const matchPrefix = body.match(prefixRegex);
+            if (matchPrefix) {
+                prefix = matchPrefix[0];
+                isCmd = true;
+            } else {
+                prefix = '';
+                isCmd = true;
+            }
+        } else if (isStrictMode) {
+            if (body.startsWith(globalPrefix)) { prefix = globalPrefix; isCmd = true; }
+        } else {
+            const match = body.match(prefixRegex);
+            if (match) {
+                prefix = match[0];
+                isCmd = true;
+            } else {
+                prefix = '';
+                isCmd = true;
+            }
+        }
+        
+		const command = isCmd ? body.slice(prefix.length).trim().split(' ').shift().toLowerCase() : '';
+		const args = isCmd ? body.slice(prefix.length).trim().split(/ +/).slice(1) : [];
+		const text = args.join(' ');
+		const quoted = m.quoted ? m.quoted : m;
+		const mime = quoted?.msg?.mimetype || quoted?.mimetype || null;
+		const qmsg = m.quoted || m;
 
-    const reply = (m.reply = async (teks) => {
-      //const thumb = await _getThumb();
-      /*const msg = generateWAMessageFromContent(m.chat, {
-				extendedTextMessage: {
-					text: `https://wa.me/6285700158613\n\n${teks}`,
-					matchedText: 'https://wa.me/6285700158613',
-					title: `${global.namaBot}`,
-					description: '© jarrxz',
-					previewType: 0,
-					jpegThumbnail: Buffer.from(thumb, 'base64'),
-					mediaType: 1,
+		const groupMetadata = m.isGroup ? await sock.getCachedGroupMetadata(m.chat).catch(() => ({})) : {};
+		const normalizeNum = (j) => sock.normJid ? sock.normJid(j) : (j?.split('@')[0]?.split(':')[0] || '');
+
+		const participants = m.isGroup ? (groupMetadata.participants?.map((p) => {
+			let admin = null;
+			if (p.admin === 'superadmin') admin = 'superadmin';
+			else if (p.admin === 'admin') admin = 'admin';
+			const idJid = p.id || '';
+			const identities = [idJid, p.jid, p.lid, p.phoneNumber]
+				.filter(Boolean)
+				.map(normalizeNum);
+			return { jid: idJid, identities: [...new Set(identities)], admin };
+		}) || []) : [];
+
+		const groupAdminsData = m.isGroup ? participants.filter(p => p.admin === 'admin' || p.admin === 'superadmin') : [];
+		const groupAdmins = groupAdminsData.map(p => p.jid);
+		const botIds = [sock.user?.id, sock.user?.lid].filter(Boolean).map(normalizeNum);
+        const isBotAdmin = m.isGroup ? groupAdminsData.some(p => p.identities.some(i => botIds.includes(i))) : false;
+		const isAdmin = m.isGroup ? groupAdminsData.some(p => p.identities.includes(normalizeNum(m.sender))) : false;
+
+		const chatDb = m.isGroup ? await db.getGroup(m.chat) : null;
+		if (m.isGroup && isCmd && chatDb?.mute === 1 && !isOwner) return;
+
+		const reply = (m.reply = async (teks) => {
+			const media = await _getReplyMedia();
+			if (!media) {
+				return sock.sendMessage(m.chat, {
+					text: String(teks),
 					contextInfo: {
-						mentionedJid: [],
-						forwardingScore: 999,
-						isForwarded: false,
-						stanzaId: m.key.id,
-						participant: m.sender,
-						remoteJid: m.chat,
-						quotedMessage: m.message
+						mentionedJid: [m.sender]
 					}
+				}, { quoted: m });
+			}
+			return sock.sendMessage(m.chat, {
+				document: media.rawBuffer,
+				fileName: global.namaBot || "Sh Rain",
+				mimetype: "image/png",
+				fileLength: 1,
+				jpegThumbnail: media.thumbnailBuffer,
+				caption: teks,
+				contextInfo: {
+					mentionedJid: [m.sender]
 				}
-			}, { userJid: sock.user.id, quoted: m });*/
-      const msg = generateWAMessageFromContent(
-        m.chat,
-        {
-          extendedTextMessage: {
-            text: teks,
-          },
-        },
-        { userJid: sock.user.id, quoted: m },
-      );
-      await sock.relayMessage(m.chat, msg.message, { messageId: msg.key.id });
-    });
-    m.error = async (
-      error,
-      userMessage = '❌ Terjadi kesalahan saat menjalankan perintah.',
-    ) => {
-      await reportError({
-        sock,
-        m,
-        error,
-        type: 'PLUGIN',
-        source: m.__pluginFile || 'Unknown Plugin',
-        command: m.__pluginCommand || command || '-',
-      });
+			}, { quoted: m });
+		});
 
-      if (userMessage) {
-        return await m.reply(userMessage);
-      }
-    };
-   // attachErrorHelper(m, sock);
+		m.error = async (
+			error,
+			userMessage = '❌ Terjadi kesalahan saat menjalankan perintah.',
+		) => {
+			await reportError({
+				sock,
+				m,
+				error,
+				type: 'PLUGIN',
+				source: m.__pluginFile || 'Unknown Plugin',
+				command: m.__pluginCommand || command || '-',
+			});
+			if (userMessage) {
+				return await m.reply(userMessage);
+			}
+		};
 
-    const example = (teks) => `Cara pengguna:\n*${prefix + command}* ${teks}`;
+		const example = (teks) => `Cara pengguna:\n*${prefix + command}* ${teks}`;
 
-    const handleData = {
-      text,
-      args,
-      isCmd,
-      mime,
-      qmsg,
-      isOwner,
-      command,
-      reply,
-      example,
-      prefix,
-      isBotAdmin,
-      isAdmin,
-      owners,
-      premium,
-      isPremium,
-      getPluginStats,
-      getMenuData,
-      getGroup,
-      updateData,
-      getSettings,
-      getMutedGroups,
-      isJadiBot: !!(m.isJadiBot || sock.isJadiBot),
-      participants,
-      groupMetadata,
-      chatUpdate,
-    };
+		const isGcBypassed = m.isGroup && chatDb?.gcbypass === 1;
 
-    if (isCmd && !global.public && !isOwner) return;
+		const handleData = {
+			text, args, isCmd, mime, qmsg,
+			isOwner, isMainOwner, command, reply, example, prefix,
+			isBotAdmin, isAdmin, owners, premium, isPremium,
+			getPluginStats,
+			getMenuData: () => getMenuData({ jadibot: isJadiBot }),
+			db, botSet,
+			setSetting: db.setSetting,
+			getUser: db.getUser,
+			getGroup: db.getGroup,
+			updateData: db.updateData,
+			incrementData: db.incrementData,
+			getSettings: db.getSettings,
+			getMutedGroups: db.getMutedGroups,
+			getAllBypassGroups: db.getAllBypassGroups,
+			isGroupBypassed: db.isGroupBypassed,
+			getNoPrefix: db.getNoPrefix,
+			setNoPrefix: db.setNoPrefix,
+			getMenuConfig: db.getMenuConfig,
+			setMenuConfig: db.setMenuConfig,
+			getPollCommands: db.getPollCommands,
+			getVoteKicks: db.getVoteKicks,
+			saveDatabase: db.saveDatabase,
+			isGcBypassed,
+			isJadiBot,
+		};
 
-    await handleMessage(
-      m,
-      sock,
-      isCmd ? handleData.command.toLowerCase() : '',
-      handleData,
-    );
+		if (isCmd && !botSet.public && !isOwner && !isGcBypassed) return;
 
-    if (isCmd) {
-      const from = m.key.remoteJid;
-      const chatType = from.endsWith('@g.us') ? 'GROUP' : 'PRIVATE';
-      console.log(
-        chalk.green.bold(`\n COMMAND DETECTED`) +
-          chalk.white(`\n • 💬 Message:   `) +
-          chalk.yellow.bold(`${prefix}${command}`) +
-          chalk.white(`\n • 📢 Chat In:   `) +
-          chalk.magenta(chatType) +
-          chalk.white(`\n • 👤 Name:      `) +
-          chalk.cyan(m.pushName || 'N/A') +
-          chalk.white(`\n • 📞 Sender ID: `) +
-          chalk.blue(m.sender) +
-          '\n',
-      );
-    }
-  } catch (err) {
-    await reportError({
-      sock,
-      m,
-      error: err,
-      type: 'HANDLER',
-      source: 'src/handler.js',
-      command: body || '-',
-    });
+		await handleMessage(m, sock, isCmd ? handleData.command.toLowerCase() : '', handleData);
 
-    try {
-      await m?.reply?.('❌ Terjadi kesalahan saat memproses pesan.');
-    } catch {}
-  }
+		if (isCmd) {
+			const from = m.key.remoteJid;
+			const chatType = from.endsWith('@g.us') ? 'GROUP' : 'PRIVATE';
+			console.log(
+				chalk.green.bold(`\n [ bot ] - cmd actived`) +
+				chalk.white.bold(`\n  ├ message:   `) + chalk.yellow.bold(`${prefix}${command}`) +
+				chalk.white.bold(`\n  ├ chat In:   `) + chalk.magenta(chatType) +
+				chalk.white.bold(`\n  ├ name:      `) + chalk.cyan(m.pushName || 'N/A') +
+				chalk.white.bold(`\n  └ sender ID: `) + chalk.blue(m.sender) + '\n'
+			);
+		}
+
+	} catch (err) {
+		await reportError({
+			sock,
+			m,
+			error: err,
+			type: 'HANDLER',
+			source: 'src/handler.js',
+			command: body || '-',
+		});
+		try {
+			await m?.reply?.('❌ Terjadi kesalahan saat memproses pesan.');
+		} catch (_) {}
+	}
 }
 
-const __filename = fileURLToPath(import.meta.url);
 fsSync.watchFile(__filename, () => {
-  fsSync.unwatchFile(__filename);
-  console.log(
-    chalk.white.bold('~> Update File :'),
-    chalk.green.bold(__filename),
-  );
-  import(`${pathToFileURL(__filename).href}?update=${Date.now()}`);
+	fsSync.unwatchFile(__filename);
+	console.log(chalk.white.bold('~> Update File :'), chalk.green.bold(__filename));
+	import(`${pathToFileURL(__filename).href}?update=${Date.now()}`);
 });

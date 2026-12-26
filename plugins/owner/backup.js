@@ -65,7 +65,6 @@ const handler = async (m, { sock, reply, botNumber }) => {
 	} catch (err) {
 		console.error('Backup Error:', err);
 
-		// Cek apakah error karena belum install ZIP
 		if (err.message.includes('zip: not found') || err.message.includes("'zip' is not recognized")) {
 			reply("❌ Gagal: Command 'zip' tidak ditemukan. Pastikan VPS/Panel sudah terinstall zip.\n(Linux: `apt install zip`)");
 		} else {
@@ -77,5 +76,6 @@ const handler = async (m, { sock, reply, botNumber }) => {
 handler.command = ['backup', 'bck', 'backupsc'];
 handler.owner = true;
 handler.noJadiBot = true
+handler.mainOwner = true
 
 export default handler;

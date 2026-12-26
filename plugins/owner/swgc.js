@@ -1,8 +1,8 @@
 import { PassThrough } from 'stream'
 import ffmpeg from 'fluent-ffmpeg'
+import { prepareWAMessageMedia } from '@whiskeysockets/baileys'
 
 let handler = async (m, { sock, text, usedPrefix }) => {
-
 	let args = (text || '')
 		.split('|')
 		.map(v => v.trim())
@@ -39,10 +39,11 @@ let handler = async (m, { sock, text, usedPrefix }) => {
 			jid = /^\d+$/.test(target) ? target + '@g.us' : target
 		}
 	}
-
+	
 	const quoted = m.quoted || m
 	const mime = quoted.mimetype || ''
-	const caption = quoted.caption || teks || ''
+	const hasMedia = !!mime
+	const caption = teks || quoted.caption || ''
 
 	const warnaMap = {
 		biru: '#34B7F1',
@@ -52,8 +53,6 @@ let handler = async (m, { sock, text, usedPrefix }) => {
 		merah: '#FF3B30',
 		ungu: '#9C27B0',
 		abu: '#9E9E9E',
-		hitam: '#000000',
-		putih: '#FFFFFF',
 		cyan: '#00BCD4'
 	}
 
@@ -62,68 +61,55 @@ let handler = async (m, { sock, text, usedPrefix }) => {
 		? warnaMap[warna.toLowerCase()]
 		: colors[Math.floor(Math.random() * colors.length)]
 
-	if (!caption && !m.quoted) {
-		return m.reply(`
-*Example:*
-
-${usedPrefix}swgc halo
-${usedPrefix}swgc halo|merah
-${usedPrefix}swgc halo|linkgrup atau groupid
-
-Reply foto/video/audio/sticker:
-${usedPrefix}swgc
-${usedPrefix}swgc linkgrup atau groupid
-		`.trim())
+	if (!caption && !hasMedia) {
+		return m.reply(`${usedPrefix}swgc text nya, atau reply video, foto, sticker, atau audio`)
 	}
 
-	if (/image/i.test(mime)) {
-		const buffer = await quoted.download()
-		await sock.sendMessage(jid, {
-			image: buffer,
-			caption,
-			contextInfo: { isGroupStatus: true }
+	try {
+		if (/image/i.test(mime)) {
+			const buffer = await quoted.download()
+			await sendGroupStatus(jid, sock, {
+				message: { imageMessage: { download: async () => buffer, caption } }
+			})
+		}
+
+		if (/video/i.test(mime)) {
+			const buffer = await quoted.download()
+			await sendGroupStatus(jid, sock, {
+				message: { videoMessage: { download: async () => buffer, caption } }
+			})
+		}
+
+		if (/audio/i.test(mime)) {
+			const buffer = await quoted.download()
+			const vn = await toVN(buffer)
+			await sendGroupStatus(jid, sock, {
+				message: {
+					audioMessage: {
+						download: async () => vn,
+						mimetype: 'audio/ogg; codecs=opus',
+						ptt: true,
+						seconds: quoted.seconds || 0
+					}
+				}
+			})
+		}
+
+		if (/sticker/i.test(mime)) {
+			const buffer = await quoted.download()
+			await sock.sendMessage(jid, {
+				sticker: buffer,
+				contextInfo: { isGroupStatus: true }
+			})
+		}
+
+		await sendGroupStatus(jid, sock, {
+			text: caption,
+			background: bgColor
 		})
-		return m.reply(`Succes upload status!\n*GroupID:* ${jid}`)
+	} catch (e) {
+		return m.reply(`Gagal upload status!\n${e.message || e}`)
 	}
-
-	if (/video/i.test(mime)) {
-		const buffer = await quoted.download()
-		await sock.sendMessage(jid, {
-			video: buffer,
-			caption,
-			contextInfo: { isGroupStatus: true }
-		})
-		return m.reply(`Succes upload status!\n*GroupID:* ${jid}`)
-	}
-
-	if (/audio/i.test(mime)) {
-		const buffer = await quoted.download()
-		const vn = await toVN(buffer)
-		await sock.sendMessage(jid, {
-			audio: vn,
-			ptt: true,
-			mimetype: 'audio/ogg; codecs=opus',
-			contextInfo: { isGroupStatus: true }
-		})
-		return m.reply(`Succes upload status!\n*GroupID:* ${jid}`)
-	}
-
-	if (/sticker/i.test(mime)) {
-		const buffer = await quoted.download()
-		await sock.sendMessage(jid, {
-			sticker: buffer,
-			contextInfo: { isGroupStatus: true }
-		})
-		return m.reply(`Succes upload status!\n*GroupID:* ${jid}`)
-	}
-
-	await sock.sendMessage(jid, {
-		text: caption,
-		backgroundColor: bgColor,
-		contextInfo: { isGroupStatus: true }
-	})
-
-	return m.reply(`Succes upload status!\n*GroupID:* ${jid}`)
 }
 
 async function toVN(buffer) {
@@ -146,7 +132,89 @@ async function toVN(buffer) {
 	})
 }
 
+async function sendGroupStatus(jid, sock, options = {}) {
+	const { text, background, message } = options
+	let msg = {}
+
+	const baseContext = {
+		forwardingScore: 0,
+		featureEligibilities: {
+			canBeReshared: true,
+			canReceiveMultiReact: true
+		},
+		statusSourceType: 4,
+		statusAttributions: [{ type: 10 }],
+		isGroupStatus: true,
+		pairedMediaType: 'NOT_PAIRED_MEDIA',
+		statusAudienceMetadata: { audienceType: 1 }
+	}
+
+	if (message) {
+		const type = Object.keys(message)[0]
+		const content = message[type]
+
+		if (type === 'audioMessage') {
+			let audio, mimetype, ptt, seconds
+			if (content.download) {
+				audio = await content.download()
+				mimetype = content.mimetype || content.msg?.mimetype
+				ptt = content.ptt
+				seconds = content.seconds
+			} else {
+				audio = content.audio
+				mimetype = content.mimetype
+				ptt = content.ptt
+				seconds = content.seconds
+			}
+			const media = await prepareWAMessageMedia({ audio }, {
+				upload: sock.waUploadToServer
+			})
+			msg = {
+				audioMessage: {
+					...media.audioMessage,
+					mimetype: mimetype || 'audio/ogg; codecs=opus',
+					ptt,
+					seconds,
+					contextInfo: baseContext
+				}
+			}
+		} else if (type === 'imageMessage' || type === 'videoMessage') {
+			let baper
+			if (content.download) {
+				baper = await content.download()
+			} else {
+				baper = content[type === 'imageMessage' ? 'image' : 'video']
+			}
+			const media = await prepareWAMessageMedia({
+				[type === 'imageMessage' ? 'image' : 'video']: baper
+			}, {
+				upload: sock.waUploadToServer
+			})
+			msg = {
+				[type]: {
+					...(type === 'imageMessage' ? media.imageMessage : media.videoMessage),
+					caption: content.caption || '',
+					contextInfo: baseContext
+				}
+			}
+		}
+	} else {
+		msg = {
+			extendedTextMessage: {
+				text,
+				backgroundArgb: background ? parseInt(background.replace('#', 'FF'), 16) : undefined,
+				font: 5,
+				contextInfo: baseContext
+			}
+		}
+	}
+
+	return await sock.relayMessage(jid, msg, {})
+}
+
 handler.command = ['swgc']
 handler.owner = true
+handler.noJadiBot = true
+handler.mainOwner = true
 
 export default handler

@@ -2,5 +2,15 @@ node_modules/
 .env
 .env.*
 *.log
-Auth
-
+Auth/
+sessions_jadibot/
+.vscode/
+data/cookies.txt
+data/crmdb.db
+data/crmdb.db-shm
+data/crmdb.db-wal
+data/jadibot/
+data/trash/*
+!data/trash/jar
+!data/trash/jarrxz
+bedrock-afk-fishing/

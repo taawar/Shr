@@ -1,166 +1,271 @@
 import axios from 'axios';
 import * as cheerio from 'cheerio';
-class Genius { 
+
+const HTTP_TIMEOUT = 10000;
+const SESSION_TTL_MS = 3 * 60 * 1000;
+
+// Menyimpan sesi pemilihan lagu per (chat + sender) dengan auto-expire agar hemat memori
+const lirikSessions = new Map();
+
+const setSession = (sessionKey, payload) => {
+  const existing = lirikSessions.get(sessionKey);
+  if (existing?.timer) clearTimeout(existing.timer);
+
+  const timer = setTimeout(() => {
+    lirikSessions.delete(sessionKey);
+  }, SESSION_TTL_MS);
+
+  if (typeof timer.unref === 'function') timer.unref();
+  lirikSessions.set(sessionKey, { ...payload, timer });
+};
+
+class Genius {
   constructor() {
-    this.url = {
-      base: 'https://genius.com',
-      api: {
-        search: '/api/search/multi',
-      },
-    };
+    this.baseUrl = 'https://genius.com';
     this.headers = {
       accept: 'application/json, text/plain, */*',
       'accept-language': 'en-US,en;q=0.9,id-ID;q=0.8,id;q=0.7',
-      'sec-ch-ua': '"Chromium";v="139", "Not;A=Brand";v="99"',
-      'sec-ch-ua-mobile': '?1',
-      'sec-ch-ua-platform': '"Android"',
-      'sec-fetch-dest': 'empty',
-      'sec-fetch-mode': 'cors',
-      'sec-fetch-site': 'same-origin',
-      'x-requested-with': 'XMLHttpRequest',
+      'user-agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36',
     };
   }
 
   async search(q) {
-    try {
-      const { data } = await axios.get(
-        `${this.url.base + this.url.api.search}?q=${q}`,
-        {
-          headers: this.headers,
-        },
-      );
+    const { data } = await axios.get(
+      `${this.baseUrl}/api/search/multi?q=${encodeURIComponent(q)}`,
+      { headers: this.headers, timeout: HTTP_TIMEOUT },
+    );
 
-      const hit = data?.response?.sections.find((a) => a.type === 'top_hit');
-      const arrayHits = hit?.hits?.map((v, i) => ({
-        title: v?.result?.full_title,
-        thumbnail: v?.result?.cover_art_url,
-        artist: v?.result?.primary_artist_names,
-        release_date: v?.result?.release_date_for_display,
-        url_lyrics: v?.result?.url,
-      }));
+    const sections = data?.response?.sections || [];
+    const mapHit = (v) => ({
+      source: 'genius',
+      title: v?.result?.title || v?.result?.full_title || '',
+      artist: v?.result?.primary_artist_names || 'Unknown Artist',
+      album: '',
+      thumbnail:
+        v?.result?.song_art_image_url ||
+        v?.result?.header_image_url ||
+        v?.result?.cover_art_url ||
+        '',
+      url: v?.result?.url || '',
+    });
 
-      const songs = data?.response?.sections.find((a) => a.type === 'song');
-      const songArray = songs?.hits?.map((v, i) => ({
-        title: v?.result?.full_title,
-        thumbnail: v?.result?.header_image_url,
-        artist: v?.result?.primary_artist_names,
-        release_date: v?.result?.release_date_for_display,
-        url_lyrics: v?.result?.url,
-      }));
+    const songHits = sections.find((a) => a.type === 'song')?.hits || [];
+    const topHits = sections.find((a) => a.type === 'top_hit')?.hits || [];
 
-      return {
-        status: true,
-        creator: 'Afrz',
-        data: {
-          hits: arrayHits,
-          songs: songArray,
-        },
-      };
-    } catch (_) {
-      return {
-        status: false,
-        owner: 'Afrz',
-        msg: _.message || _,
-      };
-    }
+    return [...songHits, ...topHits]
+      .map(mapHit)
+      .filter((item) => item.url)
+      .slice(0, 10);
   }
+
   async lyrics(url) {
-    try {
-      const { data } = await axios.get(url, {
-        headers: this.headers,
-      });
+    const { data } = await axios.get(url, {
+      headers: {
+        ...this.headers,
+        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+      timeout: HTTP_TIMEOUT,
+    });
 
-      const $ = cheerio.load(data);
+    const $ = cheerio.load(data);
+    const title = $('h1').first().text().trim() || $('h2').first().text().trim();
+    const thumbnail = $('meta[property="og:image"]').attr('content') || '';
 
-      const title =
-        $('h1').first().text().trim() || $('h2').first().text().trim();
-
-      const thumbnail =
-        $('meta[property="og:image"]').attr('content') ||
-        $('.SizedImage__Container-sc-d4d34081-0 img').attr('src');
-
-      const contributor = $('[class*="ContributorsCreditSong"]')
-        .first()
+    let lyrics = '';
+    $('[data-lyrics-container="true"]').each((_, el) => {
+      const html = $(el).html();
+      if (!html) return;
+      const text = cheerio
+        .load(html.replace(/<br\s*\/?>/gi, '\n'))
         .text()
         .trim();
+      if (text) lyrics += text + '\n\n';
+    });
 
-      const views = $('[class*="LabelWithIcon__Label"]')
-        .filter((i, el) => {
-          return $(el).text().toLowerCase().includes('views');
-        })
-        .first()
-        .text()
-        .trim();
-
-      let lyrics = '';
-
-      $('[data-lyrics-container="true"]').each((i, el) => {
-        const text = $(el)
-          .html()
-          ?.replace(/<br\s*\/?>/gi, '\n')
-          .replace(/<\/?a[^>]*>/gi, '')
-          .replace(/<[^>]+>/g, '')
-          .trim();
-
-        if (text) lyrics += text + '\n\n';
-      });
-
-      lyrics = lyrics
-        .replace(/&quot;/g, '"')
-        .replace(/&#x27;/g, "'")
-        .replace(/&amp;/g, '&')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
-
-      return {
-        status: true,
-        creator: 'Afrz',
-        data: {
-          title,
-          thumbnail,
-          views,
-          contributor,
-          lyrics,
-        },
-      };
-    } catch (err) {
-      return {
-        status: false,
-        creator: 'Afrz',
-        msg: err.message || err,
-      };
-    }
+    return {
+      title,
+      thumbnail,
+      lyrics: lyrics.replace(/\n{3,}/g, '\n\n').trim(),
+    };
   }
 }
-const G = new Genius();
-let handler = async (m, { sock, text, command, usedPrefix }) => {
+
+const genius = new Genius();
+
+const stripSyncedTimestamps = (synced = '') =>
+  synced
+    .replace(/\[\d{2}:\d{2}(?:\.\d{2,3})?\]\s*/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+async function fetchCoverFromItunes(query) {
+  try {
+    const { data } = await axios.get(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=3`,
+      { timeout: HTTP_TIMEOUT },
+    );
+    const hit = data?.results?.[0];
+    if (!hit?.artworkUrl100) return '';
+    return hit.artworkUrl100.replace('100x100bb', '600x600bb');
+  } catch {
+    return '';
+  }
+}
+
+async function searchLrclib(query) {
+  const { data } = await axios.get(
+    `https://lrclib.net/api/search?q=${encodeURIComponent(query)}`,
+    { timeout: HTTP_TIMEOUT },
+  );
+
+  if (!Array.isArray(data) || data.length === 0) return [];
+
+  return data
+    .map((track) => {
+      const lyrics =
+        track.plainLyrics?.trim() || stripSyncedTimestamps(track.syncedLyrics);
+      if (!lyrics) return null;
+
+      return {
+        source: 'lrclib',
+        title: track.trackName || track.name || query,
+        artist: track.artistName || 'Unknown Artist',
+        album: track.albumName || '',
+        lyrics,
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 10);
+}
+
+async function resolveTrackDetails(track) {
+  let lyrics = track.lyrics || '';
+  let thumbnail = track.thumbnail || '';
+
+  if (track.source === 'genius' && !lyrics) {
+    const detail = await genius.lyrics(track.url);
+    lyrics = detail?.lyrics || '';
+    thumbnail = thumbnail || detail?.thumbnail || '';
+  } else if (!thumbnail) {
+    thumbnail = await fetchCoverFromItunes(`${track.title} ${track.artist}`);
+  }
+
+  return {
+    ...track,
+    lyrics,
+    thumbnail,
+  };
+}
+
+async function sendTrackResult(m, sock, track, otherResults = []) {
+  const detail = await resolveTrackDetails(track);
+  if (!detail.lyrics) return null;
+
+  const sections = [
+    `*${detail.title}*`,
+    `👤 Artist: ${detail.artist}`,
+    detail.album ? `💿 Album: ${detail.album}` : null,
+    '',
+    detail.lyrics,
+  ].filter((v) => v !== null);
+
+  if (otherResults.length > 0) {
+    const listText = otherResults
+      .map((item, idx) => `*${idx + 1}.* ${item.title} — _${item.artist}_`)
+      .join('\n');
+    sections.push('', '──────────────', '*Pencarian lain* _(balas pesan ini dengan nomor)_:', listText);
+  }
+
+  const caption = sections.join('\n');
+  const payload = detail.thumbnail
+    ? { image: { url: detail.thumbnail }, caption }
+    : { text: caption };
+
+  return await sock.sendMessage(m.chat, payload, { quoted: m });
+}
+
+const handler = async (m, { sock, text, command, usedPrefix }) => {
   try {
     if (!text) {
       return m.reply(
-        `Masukkan judul lagu\n> Contoh: ${usedPrefix + command} pura pura lupa`,
+        `Ketikkan judul lagu yang ingin dicari.\nContoh: ${usedPrefix + command} lathi`,
       );
     }
 
-    const result = await G.search(text);
-    const songs = result?.data?.songs;
+    let results = [];
+    try {
+      results = await searchLrclib(text);
+    } catch {}
 
-    if (!songs?.length) {
-      return m.reply(`Lirik lagu ${text} tidak ditemukan`);
+    if (!results.length) {
+      try {
+        results = await genius.search(text);
+      } catch {}
     }
 
-    const song = songs[0];
-    const lyric = await G.lyrics(song.url_lyrics);
+    if (!results.length) {
+      return m.reply(
+        `Lirik tidak ditemukan untuk lagu "${text}".\nCoba periksa kembali judul lagu atau gunakan kata kunci lain.`,
+      );
+    }
 
-    const lyrics = lyric?.data?.lyrics;
+    const [topResult, ...otherResults] = results;
+    const sent = await sendTrackResult(m, sock, topResult, otherResults);
 
-    await sock.sendMessage(m.chat, {
-      image: { url: song.thumbnail },
-      caption: `*${song.title}*\n\n${lyrics}`,
-    });
+    if (!sent) {
+      return m.reply(`Gagal mendapatkan lirik untuk lagu "${topResult.title}".`);
+    }
+
+    if (otherResults.length > 0 && sent?.key?.id) {
+      setSession(`${m.chat}:${m.sender}`, {
+        results: otherResults,
+        messageId: sent.key.id,
+      });
+    }
   } catch (e) {
-    console.error(e);
-    m.reply('Error saat mencari lirik');
+    return (
+      m.error?.(e, 'Terjadi kesalahan saat mencoba mendapatkan lirik.') ||
+      m.reply('Terjadi kesalahan saat mencoba mendapatkan lirik.')
+    );
   }
 };
-handler.command = ["lirik"];
+
+handler.before = async (m, { sock }) => {
+  const sessionKey = `${m.chat}:${m.sender}`;
+  const session = lirikSessions.get(sessionKey);
+  if (!session) return;
+  if (!m.quoted || m.quoted.id !== session.messageId || !m.text) return;
+
+  const inputNumber = Number(m.text.trim());
+  if (
+    !Number.isInteger(inputNumber) ||
+    inputNumber < 1 ||
+    inputNumber > session.results.length
+  ) {
+    await m.reply(
+      `Silakan pilih nomor antara 1 hingga ${session.results.length}.`,
+    );
+    return true;
+  }
+
+  const selected = session.results[inputNumber - 1];
+
+  try {
+    const sent = await sendTrackResult(m, sock, selected);
+    if (!sent) {
+      await m.reply(`Gagal mendapatkan lirik untuk lagu "${selected.title}".`);
+    }
+  } catch (error) {
+    console.error(error);
+    await m.reply('Terjadi kesalahan saat mengambil lirik.\nSilakan coba lagi nanti.');
+  }
+
+  return true;
+};
+
+handler.command = ['lyrics', 'lirik', 'lyric'];
+handler.tags = ['tools'];
+handler.help = ['lirik'];
+
 export default handler;

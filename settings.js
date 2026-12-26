@@ -18,23 +18,38 @@ import { fileURLToPath, pathToFileURL } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 
-//setting kepemilikan bot
+//setting default owner bot
 global.owner = ['62895630140094'];
 
 //setting info bot
 global.namaOwner = 'Afrz';
 global.namaBot = 'Sh Rain';
-global.versi = '2.0';
+global.versi = '6.0.1';
+global.typeSc = 'plugins manager';
+global.module = 'ECMAScript Module (ESM)';
+global.data = 'LocalJSON';
+global.rtBot = 'NodeJS';
+global.library = 'Baileys';
+global.url = 'https://t.me/xzpanels_bot';
+
+//id channel
+global.idch = '120363420360528990@newsletter';
 
 //setting foto bot
 global.thumbnail = 'https://i.ibb.co.com/whyB6jSf/download-1-3.jpg';
-global.fotoreply = 'https://athars.space/uploads/fcb4681b.jpeg'
+global.fotoreply = 'https://athars.space/uploads/fcb4681b.jpeg';
+
+global.limit = 10; //limit default 10, bebas di rubah (limit otomatis di reset dalam waktu 24 jam)
 
 global.bot = true //jangan diubah 
 global.mainSock = null // jangan di ubah 
 
+global.ghTokens = ''; //token Github
+global.userGh = ''; //username github
+
 global.mess = {
 	owner: '[Reject] - owners only',
+	mainOwner: '[Reject] - main bot owner only',
 	admin: '[Reject] - admins group only',
 	botAdmin: '[Reject] - bot harus admin',
 	group: '[Reject] - harus di dalam grup',

@@ -1,50 +1,32 @@
 let handler = async (m, { sock }) => {
+  let ctx = m.message?.[m.mtype]?.contextInfo
+  let quotedMsg = ctx?.quotedMessage
 
-	if (!m.quoted || !m.quoted.message) {
-		return m.reply('Reply status/story nya')
-	}
+  if (!quotedMsg) {
+    return m.reply('Reply status/story nya')
+  }
 
-	try {
+  try {
+    let type = Object.keys(quotedMsg)[0]
+    let content = quotedMsg
 
-		let msg = m.quoted.message
-		let type = Object.keys(msg)[0]
+    if (type === 'groupStatusMessageV2') {
+      content = quotedMsg[type].message
+      type = Object.keys(content)[0]
+    }
 
-		let content
+    if (content?.[type]?.contextInfo) {
+      delete content[type].contextInfo
+    }
 
-		if (type === 'groupStatusMessageV2') {
-
-			content = msg[type].message
-			type = Object.keys(content)[0]
-
-		} else {
-
-			content = msg
-		}
-
-		if (content?.[type]?.contextInfo) {
-			delete content[type].contextInfo
-		}
-
-		await sock.relayMessage(
-			m.chat,
-			content,
-			{}
-		)
-
-		m.reply('Berhasil mengambil story')
-
-	} catch (e) {
-
-		console.error(e)
-
-		m.reply(
-			'Gagal mengambil story\n\n' +
-			e.message
-		)
-	}
+    await sock.relayMessage(m.chat, content, {})
+    m.reply('Berhasil mengambil story')
+  } catch (e) {
+    console.error(e)
+    m.reply('Gagal mengambil story\n\n' + e.message)
+  }
 }
 
 handler.command = ['getsw', 'gsw']
-handler.noJadiBot = true
 
 export default handler

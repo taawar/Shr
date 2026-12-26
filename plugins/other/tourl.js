@@ -41,7 +41,7 @@ let handler = async (m, { sock, command, usedPrefix }) => {
   }
 };
 
-handler.command = ["upload", "tr", "tourl"]
+handler.command = ["upload", "tr", "athars"]
 
 export default handler;
 

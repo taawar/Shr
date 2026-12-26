@@ -13,9 +13,9 @@ const handler = async (m, { sock, reply }) => {
 	setTimeout(() => restartServer(), 4500);
 };
 
-// Nama perintahnya
 handler.command = ['rst', 'restart'];
 handler.owner = true;
 handler.noJadiBot = true
+handler.mainOwner = true
 
 export default handler;

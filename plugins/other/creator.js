@@ -1,7 +1,7 @@
 const handler = async (m, { sock, reply }) => {
   try {
     const owners = [
-      [owner, namaOwner, 'HE']
+      ['6285700158613', 'Alfi Anjar T', 'The creator']
     ]
 
     const contacts = owners.map(([number, name, about]) => ({

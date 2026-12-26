@@ -25,15 +25,15 @@ const handler = async (m, { sock, reply }) => {
 		}
 	}
 
-	// kirim hasil
 	reply(`*Berhasil membersihkan sampah ✅*
+	
 - *${dirsesi.length}* sampah session
 - *${dirsampah.length}* sampah file`);
 };
 
-// nama command yang bisa dipakai
 handler.command = ['clsesi', 'clearsesion', 'clearsesi'];
 handler.owner = true;
 handler.noJadiBot = true
+handler.mainOwner = true
 
 export default handler;

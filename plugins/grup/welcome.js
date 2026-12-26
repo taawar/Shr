@@ -29,8 +29,7 @@ handler.onGroupUpdate = async (update, { sock, getGroup }) => {
 
 	const now = moment().tz('Asia/Jakarta')
 	const date = `${now.format('DD MMMM YYYY')} | ${now.format('HH:mm:ss')} WIB`
-	const image = 'https://athars.space/uploads/c528fdc2.jpeg'
-	const url = 'https://chat.whatsapp.com/L4ISxZ61fZG3CVjzUoNtzn?s=cl&p=a&mlu=0'
+	const url = 'https://whatsapp.com/channel/0029VbBoflt4dTnNWXV4zC09'
 
 	let groupName = 'Group WhatsApp', totalMembers = 0, totalAdmins = 0
 
@@ -43,14 +42,13 @@ handler.onGroupUpdate = async (update, { sock, getGroup }) => {
 		console.log('Gagal ambil metadata grup')
 	}
 
-	const sendPreview = (text, mentions) => sock.sendLinkPreview(id, {
+	const sendPreview = (text, mentions, thumb) => sock.sendLinkPreview(id, {
 		text: `${url}\n\n${text}`,
+		url,
 		title: date,
 		description: "",
-		thumbnail: image,
-		thumbnailWidth: 768,
-		thumbnailHeight: 1280,
-		contextInfo: { mentionedJid: mentions }
+		...(thumb ? { thumbnail: thumb, thumbnailWidth: 640, thumbnailHeight: 640 } : {}),
+		contextInfo: { mentionedJid: mentions.filter(Boolean) }
 	})
 
 	for (const n of participants) {
@@ -59,26 +57,27 @@ handler.onGroupUpdate = async (update, { sock, getGroup }) => {
 
 		const tag = user.split('@')[0]
 		const actor = author ? author.split('@')[0] : 'Admin'
+		const pp = await sock.profilePictureUrl(user, 'image').catch(() => null)
 
 		if (action === 'add' && groupData.welcome === 1) {
 			await sendPreview(
 				`*Welcome!*\n\nHallo @${tag}, selamat datang di grup *${groupName}* 👋\n\n> Total member: ${totalMembers}`,
-				[user]
+				[user], pp
 			)
 		} else if (action === 'remove' && groupData.goodbye === 1) {
 			await sendPreview(
 				`*Goodbye!*\n\nSelamat tinggal @${tag} 👋\n\n> Sisa member: ${totalMembers}`,
-				[user]
+				[user], pp
 			)
 		} else if (action === 'promote' && groupData.welcome === 1) {
 			await sendPreview(
 				`*Promoted!*\n\nKini @${tag} sekarang menjadi admin grup\nPromoted by @${actor}\n\n> Total admin: ${totalAdmins}`,
-				[user, author]
+				[user, author], pp
 			)
 		} else if (action === 'demote' && groupData.welcome === 1) {
 			await sendPreview(
 				`*Demoted!*\n\nKini @${tag} bukan admin lagi\nDemoted by @${actor}\n\n> Sisa admin: ${totalAdmins}`,
-				[user, author]
+				[user, author], pp
 			)
 		}
 	}

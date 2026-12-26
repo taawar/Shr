@@ -16,9 +16,14 @@ let handler = async (m, { sock, usedPrefix, command }) => {
     m.reply("Sebentar..., proses enhance agak lama ⏳");
 
     const media = await q.download();
+    if (!media || !Buffer.isBuffer(media) || media.length === 0) {
+      return m.reply("Gagal mengunduh gambar, coba kirim ulang fotonya.");
+    }
+
+    const normalizedMedia = await sharp(media).jpeg({ quality: 92 }).toBuffer();
     const start = Date.now();
 
-    const url = await reminiHD(media, mime);
+    const url = await reminiHD(normalizedMedia, "image/jpeg");
     const res = await axios.get(url, { responseType: "arraybuffer" });
     const buffer = Buffer.from(res.data);
 
@@ -34,6 +39,9 @@ let handler = async (m, { sock, usedPrefix, command }) => {
     );
 
   } catch (e) {
+    if (e?.response) {
+      console.error("[HD API ERROR]", e.response.status, JSON.stringify(e.response.data));
+    }
     await m.error(e, "terjadi kesalahan saat mengenchance, coba lagi nanti");
   }
 };

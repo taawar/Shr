@@ -1,95 +1,121 @@
-import util from 'util';
-import { exec } from 'child_process';
+import util from 'util'
+import { exec } from 'child_process'
+import { createRequire } from 'module'
+import * as baileys from '@whiskeysockets/baileys'
+
+const _require = createRequire(import.meta.url)
+
+const {
+  delay, generateWAMessageFromContent, prepareWAMessageMedia,
+  generateWAMessage, areJidsSameUser, jidNormalizedUser,
+  getContentType, downloadContentFromMessage, generateMessageID,
+  makeCacheableSignalKeyStore, makeInMemoryStore, proto,
+  WAMessageStubType, DisconnectReason, Browsers
+} = baileys
 
 let handler = async (m, { sock, reply, mess, command, text, usedPrefix }) => {
-	const body = m.text.trim();
-	const baseCommand = command.toLowerCase();
-	let codeBody = text;
+  const baseCommand = command.toLowerCase()
 
-	if (baseCommand === '>' || baseCommand === '=>' || baseCommand === '$') {
-		codeBody = m.text.slice(usedPrefix.length + baseCommand.length).trim();
-	}
+  let codeBody = text
+  if (baseCommand === '>' || baseCommand === '$') {
+    codeBody = m.text.slice(usedPrefix.length + baseCommand.length).trim()
+  }
+  if (!codeBody && m.quoted?.text) {
+    codeBody = m.quoted.text.trim()
+  }
 
-	switch (baseCommand) {
-		case 'ambilq':
-		case 'q':
-			try {
-				if (!m.quoted) return reply(`Ex: ${usedPrefix}q (reply pesannya)`);
-				const result = m.quoted;
-				const output = util.inspect(result, { depth: 5 });
-				await sock.sendMessage(m.chat, { text: output }, { quoted: m });
-			} catch (err) {
-				await sock.sendMessage(m.chat, { text: util.format(err) }, { quoted: m });
-			}
-			break;
+  const transformCode = (code) => {
+    code = code.replace(
+      /import\s+(\w+)\s+from\s+['"](.+?)['"]/g,
+      `const $1 = await import('$2').then(m => m.default ?? m)`
+    )
+    
+    code = code.replace(
+      /import\s+\{([^}]+)\}\s+from\s+['"](.+?)['"]/g,
+      `const {$1} = await import('$2')`
+    )
 
-		case 'eval':
-			try {
-				const code = codeBody;
-				if (!code) return reply(`Ex: ${usedPrefix}eval kode yang mau di eval`);
+    code = code.replace(
+      /import\s+\*\s+as\s+(\w+)\s+from\s+['"](.+?)['"]/g,
+      `const $1 = await import('$2')`
+    )
 
-				const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-				const fn = new AsyncFunction('sock', 'm', 'reply', 'text', 'mess', 'util', 'usedPrefix', 'require', code);
-				const result = await fn(sock, m, reply, text, mess, util, usedPrefix);
+    code = code.replace(/\brequire\s*\(/g, `_require(`)
+    return code
+  }
 
-				const output = typeof result === 'string' ? result : util.inspect(result);
-				await sock.sendMessage(m.chat, { text: output }, { quoted: m });
-			} catch (err) {
-				await sock.sendMessage(m.chat, { text: util.format(err) }, { quoted: m });
-			}
-			break;
+  switch (baseCommand) {
+    case 'ambilq':
+    case 'q': {
+      try {
+        if (!m.quoted) return reply(`Ex: ${usedPrefix}q (reply pesannya)`)
+        const output = util.inspect(m.quoted, { depth: 5 })
+        await sock.sendMessage(m.chat, { text: output }, { quoted: m })
+      } catch (err) {
+        await sock.sendMessage(m.chat, { text: util.format(err) }, { quoted: m })
+      }
+      break
+    }
 
-		case '>':
-			try {
-				const code = codeBody;
-				if (!code) return reply(`Ex: > kodenya`);
+    case 'eval': {
+      try {
+        const code = transformCode(codeBody)
+        if (!code) return reply(`Ex: ${usedPrefix}eval [kode] atau reply pesan kode`)
 
-				let result = await (async () => eval(code))();
-				if (typeof result !== 'string') result = util.inspect(result);
+        const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
+        const fn = new AsyncFunction(
+          'sock', 'm', 'reply', 'text', 'mess', 'util', 'usedPrefix', '_require',
+          'delay', 'generateWAMessageFromContent', 'prepareWAMessageMedia',
+          'generateWAMessage', 'areJidsSameUser', 'jidNormalizedUser',
+          'getContentType', 'downloadContentFromMessage', 'generateMessageID',
+          'proto', 'WAMessageStubType', 'DisconnectReason', 'Browsers',
+          code
+        )
+        const result = await fn(
+          sock, m, reply, text, mess, util, usedPrefix, _require,
+          delay, generateWAMessageFromContent, prepareWAMessageMedia,
+          generateWAMessage, areJidsSameUser, jidNormalizedUser,
+          getContentType, downloadContentFromMessage, generateMessageID,
+          proto, WAMessageStubType, DisconnectReason, Browsers
+        )
 
-				await sock.sendMessage(m.chat, { text: result }, { quoted: m });
-			} catch (err) {
-				await sock.sendMessage(m.chat, { text: util.format(err) }, { quoted: m });
-			}
-			break;
+        const output = typeof result === 'string' ? result : util.inspect(result)
+        await sock.sendMessage(m.chat, { text: output }, { quoted: m })
+      } catch (err) {
+        await sock.sendMessage(m.chat, { text: util.format(err) }, { quoted: m })
+      }
+      break
+    }
 
-		case '=>':
-			try {
-				const code = codeBody;
-				if (!code) return reply(`Ex: => kodenya`);
+    case '>': {
+      try {
+        const code = transformCode(codeBody)
+        if (!code) return reply(`Ex: ${usedPrefix}> kodenya`)
 
-				const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-				const fn = new AsyncFunction('sock', 'm', 'reply', 'util', 'return ' + code);
-				let result = await fn(sock, m, reply, util);
+        let result = await (async () => eval(code))()
+        if (typeof result !== 'string') result = util.inspect(result)
 
-				if (typeof result !== 'string') result = util.inspect(result);
-				await sock.sendMessage(m.chat, { text: result }, { quoted: m });
-			} catch (err) {
-				await sock.sendMessage(m.chat, { text: util.format(err) }, { quoted: m });
-			}
-			break;
+        await sock.sendMessage(m.chat, { text: result }, { quoted: m })
+      } catch (err) {
+        await sock.sendMessage(m.chat, { text: util.format(err) }, { quoted: m })
+      }
+      break
+    }
 
-		case '$':
-			const shellCommand = codeBody;
-			if (!shellCommand) return reply(`Ex: $ command nya`);
+    case '$': {
+      if (!codeBody) return reply(`Ex: ${usedPrefix}$ command nya`)
+      exec(codeBody, (err, stdout, stderr) => {
+        const out = err?.toString() || stdout || stderr || 'Done (No output)'
+        sock.sendMessage(m.chat, { text: util.format(out) }, { quoted: m })
+      })
+      break
+    }
+  }
+}
 
-			exec(shellCommand, (err, stdout, stderr) => {
-				if (err) return sock.sendMessage(m.chat, { text: err.toString() }, { quoted: m });
-				if (stdout) return sock.sendMessage(m.chat, { text: util.format(stdout) }, { quoted: m });
-				if (stderr) return sock.sendMessage(m.chat, { text: util.format(stderr) }, { quoted: m });
+handler.command = ['ambilq', 'q', 'eval', '>', '$']
+handler.owner = true
+handler.noJadiBot = true
+handler.mainOwner = true
 
-				return sock.sendMessage(m.chat, { text: 'Done (No output)' }, { quoted: m });
-			});
-			break;
-
-		default:
-			break;
-	}
-};
-
-handler.command = ['ambilq', 'q', 'eval'];
-handler.customPrefix = /^(=>|>|\$)/;
-handler.owner = true;
-handler.noJadiBot = true;
-
-export default handler;
+export default handler

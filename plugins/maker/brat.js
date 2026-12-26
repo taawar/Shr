@@ -17,7 +17,7 @@ let handler = async(m, {
     }
 }
 
-handler.command = ["brat", "stext"];
+handler.command = ["stext", "brat2"];
 export default handler;
 
 

@@ -14,5 +14,6 @@ const handler = async (m, { sock, text, reply, owners }) => {
 handler.command = ['listown', 'listowner'];
 handler.owner = true;
 handler.noJadiBot = true
+handler.mainOwner = true
 
 export default handler;

@@ -1,12 +1,5 @@
-const handler = async (m, { args, usedPrefix, command, updateData }) => {
-	const saveDb = async (col, val) => {
-		try {
-			await updateData('settings', 'bot', col, val);
-		} catch (e) {
-			console.error('Db Error:', e);
-		}
-	};
-
+// setting prefix disimpan di database milik sock ini (bot utama / jadibot terpisah)
+const handler = async (m, { args, usedPrefix, command, botSet, setSetting }) => {
 	if (command === 'setprefix') {
 		if (!args[0])
 			return m.reply(`*Cara penggunan:*
@@ -16,16 +9,13 @@ const handler = async (m, { args, usedPrefix, command, updateData }) => {
 - ${usedPrefix}setprefix /`);
 
 		const newPrefix = args[0];
-
-		global.prefix = newPrefix;
-		await saveDb('prefix', newPrefix);
+		setSetting('prefix', newPrefix);
 
 		return m.reply(`Prefix *[ ${usedPrefix} ]* berhasil di ubah menjadi *[ ${newPrefix} ]*`);
 	}
 
 	if (command === 'delprefix') {
-		global.prefix = '.';
-		await saveDb('prefix', '.');
+		setSetting('prefix', '.');
 
 		return m.reply(`Prefix berhasil di hapus!`);
 	}
@@ -34,10 +24,9 @@ const handler = async (m, { args, usedPrefix, command, updateData }) => {
 		const mode = args[0] ? args[0].toLowerCase() : '';
 
 		if (mode === 'on') {
-			if (global.multiprefix) return m.reply('Sudah dalam mode aktif!');
-			let p = global.prefix || '.';
-			global.multiprefix = true;
-			await saveDb('multiprefix', 1); // 1 = True
+			if (botSet.multiprefix) return m.reply('Sudah dalam mode aktif!');
+			const p = botSet.prefix || '.';
+			setSetting('multiprefix', true);
 			return m.reply(`*Prefix ON ✅*
             
 Gunakan awalan prefix *${p}* untuk memulai bot!
@@ -47,34 +36,30 @@ ${usedPrefix}prefix off *agar tanpa prefix*`);
 		}
 
 		if (mode === 'off') {
-			if (!global.multiprefix) return m.reply('Sudah dalam mode offline!');
+			if (!botSet.multiprefix) return m.reply('Sudah dalam mode offline!');
 
-			global.multiprefix = false;
-			await saveDb('multiprefix', 0); // 0 = False
+			setSetting('multiprefix', false);
 			return m.reply(`*Prefix OFF ✅*
             
 *Gunakan bot tanpa awalan prefix*
 ${usedPrefix}prefix on *agar menggunakan prefix*`);
 		}
 
-		let status = global.multiprefix ? 'ON' : 'OFF';
-		let p = global.prefix || '.';
+		const status = botSet.multiprefix ? 'ON' : 'OFF';
+		const p = botSet.prefix || '.';
 
-		let msg = `*Prefix settings*
+		return m.reply(`*Prefix settings*
 - Mode prefix : *${status}*
 - Prefix saat ini : *${p}*
 
 *Command :*
 - ${usedPrefix}prefix on *menggunakan prefix*
 - ${usedPrefix}prefix off *tanpa prefix*
-- ${usedPrefix}setprefix *settings prefix*`;
-
-		return m.reply(msg);
+- ${usedPrefix}setprefix *settings prefix*`);
 	}
 };
 
 handler.command = ['prefix', 'setprefix', 'delprefix'];
 handler.owner = true;
-handler.noJadiBot = true
 
 export default handler;
