@@ -48,7 +48,7 @@ let handler = async (m, { sock, usedPrefix, command, text }) => {
     }
 
     const [pack, author] = packText ? packText.split('|') : [];
-    const stk = await createSticker(media, pack, author);
+    const stk = await createSticker(media, pack || m?.pushName, author || "Miraa AI");
 
     await sock.sendMessage(
       m.chat,

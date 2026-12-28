@@ -23,19 +23,22 @@ import { handleMessage, getPluginStats, getMenuData } from './plugins.js';
 const owners = JSON.parse(fsSync.readFileSync('./data/owner.json'));
 const premium = JSON.parse(fsSync.readFileSync('./data/prem.json'));
 
-let _replyMediaCache = { url: null, rawBuffer: null, thumbnailBuffer: null };
+let _replyMediaCache = { url: null, rawBuffer: null, thumbnailBuffer: null, failedAt: 0 };
+const REPLY_MEDIA_RETRY_MS = 5 * 60 * 1000;
 const _getReplyMedia = async () => {
 	if (!global.fotoreply) return null;
-	if (_replyMediaCache.url === global.fotoreply && _replyMediaCache.rawBuffer && _replyMediaCache.thumbnailBuffer) {
-		return _replyMediaCache;
+	if (_replyMediaCache.url === global.fotoreply) {
+		if (_replyMediaCache.rawBuffer && _replyMediaCache.thumbnailBuffer) return _replyMediaCache;
+		if (Date.now() - _replyMediaCache.failedAt < REPLY_MEDIA_RETRY_MS) return null;
 	}
 	try {
-		const rawBuffer = await global.getBuffer(global.fotoreply);
-		if (!Buffer.isBuffer(rawBuffer) || rawBuffer.length === 0) return null;
+		const rawBuffer = await global.getBuffer(global.fotoreply, { timeout: 3000 });
+		if (!Buffer.isBuffer(rawBuffer) || rawBuffer.length === 0) throw new Error('Empty fotoreply buffer');
 		const thumbnailBuffer = await sharp(rawBuffer).resize(200, 200).jpeg({ quality: 60 }).toBuffer();
-		_replyMediaCache = { url: global.fotoreply, rawBuffer, thumbnailBuffer };
+		_replyMediaCache = { url: global.fotoreply, rawBuffer, thumbnailBuffer, failedAt: 0 };
 		return _replyMediaCache;
 	} catch {
+		_replyMediaCache = { url: global.fotoreply, rawBuffer: null, thumbnailBuffer: null, failedAt: Date.now() };
 		return null;
 	}
 };
